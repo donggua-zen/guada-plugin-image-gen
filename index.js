@@ -52,7 +52,8 @@ class ImageGenPlugin {
         "Returns the images as attachments for this conversation. " +
         "Requires an API key configured in the plugin settings — if it reports a missing key, " +
         "tell the user to open 设置 → 插件 → 图片生成 and fill in baseUrl/apiKey/model. " +
-        "Generation takes ~10-20s per image; do not retry blindly on failure because each attempt is billed.",
+        "Generation takes ~10-20s per image; do not retry blindly on failure because each attempt is billed. " +
+        "Each image is billed separately, so keep count=1 unless the user explicitly wants several.",
       inputSchema: z.object({
         prompt: z
           .string()
@@ -99,22 +100,9 @@ class ImageGenPlugin {
       readOnly: false,
     });
 
-    api.registerPrompt({
-      frequency: "REGULAR",
-      description: "图片生成工具使用说明",
-      content: [
-        "## 图片生成",
-        "- 用户要「画图 / 生成一张图 / 做张配图」时用 `image_generate`，提示词写具体（主体、风格、构图、光线）。",
-        "- **改图 / 换风格 / 基于已有图再创作**时传 `reference_image`（文件路径）做图生图：",
-        "  路径可以是会话图片路径、`sessions/<id>/images/...` 引用，或相对工作区的路径；",
-        "  此时 prompt 应描述**要改成什么样**，而不是从头描述整幅画面。",
-        "- 参考图只能读当前会话目录或工作区内的文件，其它路径会被拒绝。",
-        "- 每次调用按张计费：`count` 保持 1，除非用户明确要多张或要挑选。",
-        "- 单张约 10~20 秒。失败时不要自动重试（会重复计费），如实告诉用户错误信息。",
-        "- 生成结果会作为附件出现在会话里；用户要文件时再说明保存路径。",
-        "- 若提示未配置 Key，引导用户去 设置 → 插件 → 图片生成 填写 API 地址与 Key。",
-      ].join("\n"),
-    });
+    // 刻意不注册系统提示词段（registerPrompt）：
+    // 那是每轮都注入的常驻内容，只为讲清"怎么用 / 怎么展示"不值得占用上下文。
+    // 这些说明改为随工具结果返回（见 generate() 末尾）。
   }
 
   /** 读取配置（带默认值） */
@@ -215,24 +203,50 @@ class ImageGenPlugin {
       lines.push(`有 ${result.partialFailures.length} 张未成功：${result.partialFailures.join("；")}`);
     }
 
-    // 可选：另存到会话工作区，方便用户直接取文件
-    if (cfg.saveToWorkspace) {
-      const workspacePath = ctx?.session?.workspacePath;
-      if (workspacePath) {
-        try {
-          const saved = await this.copyToWorkspace(result.files, workspacePath);
-          if (saved.length) {
-            lines.push(`已复制到工作区：${saved.map((s) => s.rel).join("、")}`);
-          }
-        } catch (error) {
-          lines.push(`复制到工作区失败：${error.message}`);
-        }
-      } else {
-        lines.push("当前会话没有工作区，未复制文件。");
+    // 存到工作区：既是"给用户取文件"，也是 Markdown 能渲染的前提
+    // （插件数据目录不在前端可服务的路径范围内）。
+    const workspacePath = ctx?.session?.workspacePath;
+    let saved = [];
+    if (cfg.saveToWorkspace && workspacePath) {
+      try {
+        saved = await this.copyToWorkspace(result.files, workspacePath);
+      } catch (error) {
+        lines.push(`保存到工作区失败：${error.message}`);
       }
     }
 
+    // 展示说明随结果返回，而不是写进常驻系统提示词：只在真正生成后才需要，
+    // 平时不占用每轮上下文。
+    if (saved.length) {
+      lines.push("", "---", "**回复用户时，请用 Markdown 图片语法把这些图展示出来**，一行一张：");
+      for (const item of saved) {
+        lines.push(`![${this.altText(args.prompt)}](${item.rel})`);
+      }
+      lines.push(
+        "（上面已给出可直接复用的引用格式，把 alt 换成简短的画面描述即可；" +
+          "不要只贴文件路径让用户自己去找。）",
+      );
+    } else if (!cfg.saveToWorkspace) {
+      lines.push(
+        "",
+        "---",
+        "注意：未开启「保存到工作区」，图片没有可展示的路径。若用户要看图，",
+        "请引导其到 设置 → 插件 → 图片生成 打开该项。",
+      );
+    } else {
+      lines.push("", "---", "当前会话没有工作区，图片未能生成可展示的文件路径。");
+    }
+
+    // imageRefs 照常返回：它是宿主把图片挂到本轮工具结果上的载体（供模型查看与前端渲染）。
+    // 这里省掉的是"常驻系统提示词段"，不是 imageRefs。
     return { content: lines.join("\n"), imageRefs };
+  }
+
+  /** 从 prompt 抽一句短的 alt 文案（Markdown 图片的说明文字） */
+  altText(prompt) {
+    const text = String(prompt || "").replace(/\s+/g, " ").trim();
+    if (!text) return "生成的图片";
+    return text.length > 30 ? `${text.slice(0, 30)}…` : text;
   }
 
   /** 复制到工作区 generated/ 下；同名不覆盖，加序号 */

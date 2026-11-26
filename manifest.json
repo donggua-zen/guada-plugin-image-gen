@@ -58,9 +58,9 @@
       {
         "key": "saveToWorkspace",
         "type": "boolean",
-        "label": "同时保存到工作区",
-        "default": false,
-        "description": "开启后，生成的图会另存一份到当前会话工作区的 generated/ 目录。"
+        "label": "保存到工作区",
+        "default": true,
+        "description": "开启后图片会另存一份到当前会话工作区的 generated/ 目录，用户可直接取用。对话里的图片显示由 imageRefs 负责，与此项无关。"
       }
     ]
   }

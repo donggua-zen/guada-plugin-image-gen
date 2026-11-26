@@ -233,7 +233,9 @@ test('saveToWorkspace 开启时复制到工作区 generated/', async () => {
   const res = await plugin.generate({ prompt: '猫' }, { session: { workspacePath: workspace } });
 
   assert.ok(fs.existsSync(path.join(workspace, 'generated', 'a.png')));
-  assert.match(res.content, /已复制到工作区：generated\/a\.png/);
+  // 展示说明随结果返回（不再用常驻系统提示词段）
+  assert.match(res.content, /Markdown 图片语法/);
+  assert.match(res.content, /!\[猫\]\(generated\/a\.png\)/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -288,14 +290,14 @@ test('saveToWorkspace 开启但会话无工作区时给出提示', async () => {
 
 // ── 注册契约 ──
 
-test('注册工具与提示词，schema 含 reference_image 且仅 prompt 必填', async () => {
+test('注册工具；不注册常驻提示词段（展示说明随结果返回）', async () => {
   const plugin = new Plugin();
   let tool = null;
-  let prompt = null;
+  let promptCount = 0;
   const api = {
     getDataDir: () => tmpDir(),
     registerTool: (d) => (tool = d),
-    registerPrompt: (d) => (prompt = d),
+    registerPrompt: () => (promptCount += 1),
     getData: async () => ({}),
   };
 
@@ -303,6 +305,7 @@ test('注册工具与提示词，schema 含 reference_image 且仅 prompt 必填
 
   assert.equal(tool.name, 'image_generate');
   assert.equal(tool.readOnly, false, '会写盘并计费，不能声明只读');
+  assert.equal(promptCount, 0, '不应注册常驻系统提示词段（避免每轮占用上下文）');
   assert.deepEqual(Object.keys(tool.inputSchema.shape).sort(), [
     'count',
     'model',
@@ -320,11 +323,9 @@ test('注册工具与提示词，schema 含 reference_image 且仅 prompt 必填
   );
   assert.equal(tool.inputSchema.safeParse({ prompt: '猫', count: 99 }).success, false);
 
-  assert.match(prompt.content, /image_generate/);
-  // 提示模型不要盲目重试（会重复计费）
-  assert.match(prompt.content, /不要自动重试/);
-  // 图生图的用法要写进提示词
-  assert.match(prompt.content, /reference_image/);
+  // 用法与计费提醒写在工具描述里（模型选工具时就能看到）
+  assert.match(tool.description, /billed/);
+  assert.match(tool.description, /reference_image/);
 });
 
 // ── 上游响应形态 ──
