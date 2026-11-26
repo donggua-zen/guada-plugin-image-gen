@@ -1,0 +1,67 @@
+{
+  "id": "image-gen",
+  "name": "图片生成",
+  "version": "0.1.0",
+  "description": "用 OpenAI 兼容接口生成图片（开箱支持 Agnes Image，可换其它端点）",
+  "author": "donggua-zen",
+  "category": "user",
+  "main": "index.js",
+  "apiVersion": 4,
+  "icon": "assets/icon.svg",
+  "permissions": ["net", "fs"],
+  "configSchema": {
+    "fields": [
+      {
+        "key": "baseUrl",
+        "type": "text",
+        "label": "API 地址",
+        "required": true,
+        "default": "https://api.agnes-ai.cn/v1",
+        "placeholder": "https://api.agnes-ai.cn/v1",
+        "description": "默认国内站（延迟约 160ms）。注意两家是独立的 Key 体系：国内站 Key 用 https://api.agnes-ai.cn/v1，国际站 Key 用 https://apihub.agnes-ai.com/v1（延迟约 1100ms），混用会返回 401 无效的令牌。也可填其它 OpenAI 兼容地址，如 https://api.openai.com/v1。"
+      },
+      {
+        "key": "apiKey",
+        "type": "password",
+        "label": "API Key",
+        "required": true,
+        "placeholder": "sk-...",
+        "description": "只保存在本机插件数据目录，不会写进日志。"
+      },
+      {
+        "key": "model",
+        "type": "text",
+        "label": "生图模型",
+        "required": true,
+        "default": "agnes-image-2.5-flash",
+        "placeholder": "agnes-image-2.5-flash",
+        "description": "直接填写上游的模型名（可手写）。Agnes 三个模型都支持文生图与图生图：agnes-image-2.5-flash（细节更强）、agnes-image-2.1-flash、agnes-image-2.0-flash。换其它端点时填该服务的模型名，如 gpt-image-1。"
+      },
+      {
+        "key": "defaultSize",
+        "type": "select",
+        "label": "默认尺寸",
+        "default": "1024x1024",
+        "options": [
+          { "label": "1024×1024（方形）", "value": "1024x1024" },
+          { "label": "1024×1536（竖版）", "value": "1024x1536" },
+          { "label": "1536×1024（横版）", "value": "1536x1024" }
+        ]
+      },
+      {
+        "key": "timeoutSec",
+        "type": "number",
+        "label": "超时（秒）",
+        "default": 120,
+        "description": "实测单张约 12 秒，排队时更久。建议不低于 60，上限 300。"
+      },
+      {
+        "key": "saveToWorkspace",
+        "type": "boolean",
+        "label": "同时保存到工作区",
+        "default": false,
+        "description": "开启后，生成的图会另存一份到当前会话工作区的 generated/ 目录。"
+      }
+    ]
+  }
+}

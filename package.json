@@ -1,0 +1,16 @@
+{
+  "name": "guada-plugin-image-gen",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GuaDa plugin: text-to-image generation via OpenAI-compatible endpoints (Agnes Image presets)",
+  "license": "MIT",
+  "scripts": {
+    "check": "node --check index.js && node --check lib/http.js && node --check lib/image-provider.js",
+    "test": "node --test test/*.test.js",
+    "live": "node scripts/live-test.js",
+    "live:i2i": "node scripts/live-i2i.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

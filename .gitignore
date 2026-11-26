@@ -1,0 +1,18 @@
+# 依赖（插件零 npm 依赖，宿主提供 zod）
+node_modules/
+
+# 运行时产物
+*.log
+generated/
+image-cache/
+.guada/
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# 本地验证残留（含生成的图片）
+out/
+*.tmp.png
