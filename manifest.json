@@ -1,7 +1,7 @@
 {
   "id": "image-gen",
   "name": "图片生成",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "用 OpenAI 兼容接口生成图片（开箱支持 Agnes Image，可换其它端点）",
   "author": "donggua-zen",
   "category": "user",

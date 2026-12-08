@@ -50,6 +50,7 @@ class ImageGenPlugin {
         "Text-to-image by default; pass `reference_image` with a file path to do image-to-image " +
         "(keep the subject/composition and restyle it). " +
         "Returns the images as attachments for this conversation. " +
+        "The image model is configured by the user in plugin settings; do not ask for or choose a model. " +
         "Requires an API key configured in the plugin settings — if it reports a missing key, " +
         "tell the user to open 设置 → 插件 → 图片生成 and fill in baseUrl/apiKey/model. " +
         "Generation takes ~10-20s per image; do not retry blindly on failure because each attempt is billed. " +
@@ -81,13 +82,6 @@ class ImageGenPlugin {
           .max(MAX_COUNT)
           .optional()
           .describe(`How many images (1-${MAX_COUNT}). Default 1. Each image is billed separately.`),
-        model: z
-          .string()
-          .optional()
-          .describe(
-            `Override the configured model. Known: ${KNOWN_MODELS.join(", ")}. ` +
-              "Omit to use the plugin default.",
-          ),
       }),
       execute: async (args, ctx, signal) => this.generate(args, ctx, signal),
       display: {
@@ -137,7 +131,8 @@ class ImageGenPlugin {
     const prompt = String(args.prompt || "").trim();
     if (!prompt) throw new Error("prompt 不能为空");
 
-    const model = String(args.model || cfg.model).trim();
+    // 模型只由插件配置决定：不暴露给 AI，避免它猜一个不可用的模型名
+    const model = String(cfg.model).trim();
     const size = String(args.size || cfg.defaultSize).trim();
     const count = clampInt(args.count, 1, 1, MAX_COUNT);
 

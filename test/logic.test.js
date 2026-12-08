@@ -308,7 +308,6 @@ test('注册工具；不注册常驻提示词段（展示说明随结果返回�
   assert.equal(promptCount, 0, '不应注册常驻系统提示词段（避免每轮占用上下文）');
   assert.deepEqual(Object.keys(tool.inputSchema.shape).sort(), [
     'count',
-    'model',
     'prompt',
     'reference_image',
     'size',
