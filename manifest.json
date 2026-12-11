@@ -1,16 +1,45 @@
 {
   "id": "image-gen",
   "name": "图片生成",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "用 OpenAI 兼容接口生成图片（开箱支持 Agnes Image，可换其它端点）",
   "author": "donggua-zen",
   "category": "user",
   "main": "index.js",
-  "apiVersion": 4,
+  "apiVersion": 5,
   "icon": "assets/icon.svg",
   "permissions": ["net", "fs"],
   "configSchema": {
     "fields": [
+      {
+        "key": "credentialMode",
+        "type": "segmented",
+        "label": "凭据来源",
+        "default": "manual",
+        "options": [
+          { "label": "使用供应商", "value": "provider" },
+          { "label": "手动 Key", "value": "manual" }
+        ],
+        "description": "复用「模型供应商」中已配置的实例，或单独填写 API 地址与 Key。"
+      },
+      {
+        "key": "providerId",
+        "type": "provider",
+        "label": "供应商",
+        "required": true,
+        "placeholder": "选择已配置的供应商",
+        "showIf": { "field": "credentialMode", "equals": "provider" },
+        "description": "复用「模型供应商」中已配置凭据的实例；请选择其 API 地址支持 /images/generations 的供应商。"
+      },
+      {
+        "key": "providerBaseUrl",
+        "type": "text",
+        "label": "API 地址（可选）",
+        "placeholder": "留空自动使用所选供应商的地址",
+        "placeholderFrom": "providerBaseUrl",
+        "showIf": { "field": "credentialMode", "equals": "provider" },
+        "description": "留空自动使用所选供应商的 API 地址；填写后覆盖，适用于生图接口在子路径的中转站。"
+      },
       {
         "key": "baseUrl",
         "type": "text",
@@ -18,6 +47,7 @@
         "required": true,
         "default": "https://api.agnes-ai.cn/v1",
         "placeholder": "https://api.agnes-ai.cn/v1",
+        "showIf": { "field": "credentialMode", "equals": "manual" },
         "description": "默认国内站（延迟约 160ms）。注意两家是独立的 Key 体系：国内站 Key 用 https://api.agnes-ai.cn/v1，国际站 Key 用 https://apihub.agnes-ai.com/v1（延迟约 1100ms），混用会返回 401 无效的令牌。也可填其它 OpenAI 兼容地址，如 https://api.openai.com/v1。"
       },
       {
@@ -26,6 +56,7 @@
         "label": "API Key",
         "required": true,
         "placeholder": "sk-...",
+        "showIf": { "field": "credentialMode", "equals": "manual" },
         "description": "只保存在本机插件数据目录，不会写进日志。"
       },
       {

@@ -28,12 +28,12 @@ class ImageGenPlugin {
     this.manifest = {
       id: PLUGIN_ID,
       name: "图片生成",
-      version: "0.1.0",
+      version: "0.2.0",
       description: "用 OpenAI 兼容接口生成图片（开箱支持 Agnes Image，可换其它端点）",
       author: "donggua-zen",
       category: "user",
       main: "index.js",
-      apiVersion: 4,
+      apiVersion: 5,
       icon: "assets/icon.svg",
       permissions: ["net", "fs"],
     };
@@ -51,8 +51,9 @@ class ImageGenPlugin {
         "(keep the subject/composition and restyle it). " +
         "Returns the images as attachments for this conversation. " +
         "The image model is configured by the user in plugin settings; do not ask for or choose a model. " +
-        "Requires an API key configured in the plugin settings — if it reports a missing key, " +
-        "tell the user to open 设置 → 插件 → 图片生成 and fill in baseUrl/apiKey/model. " +
+        "Requires credentials configured in the plugin settings (a model provider or a manual API key) — " +
+        "if it reports missing credentials, tell the user to open 设置 → 插件 → 图片生成 and choose a provider " +
+        "or fill in baseUrl/apiKey/model. " +
         "Generation takes ~10-20s per image; do not retry blindly on failure because each attempt is billed. " +
         "Each image is billed separately, so keep count=1 unless the user explicitly wants several.",
       inputSchema: z.object({
@@ -104,6 +105,10 @@ class ImageGenPlugin {
     const raw = (await this.api.getData()) || {};
     const timeoutSec = clampInt(raw.timeoutSec, 120, MIN_TIMEOUT_SEC, MAX_TIMEOUT_SEC);
     return {
+      // 旧配置没有该字段：按手动 Key 处理，保持升级前行为；供应商需显式选择
+      credentialMode: raw.credentialMode === "provider" ? "provider" : "manual",
+      providerId: String(raw.providerId || "").trim(),
+      providerBaseUrl: String(raw.providerBaseUrl || "").trim(),
       baseUrl: String(raw.baseUrl || "").trim(),
       apiKey: String(raw.apiKey || "").trim(),
       model: String(raw.model || KNOWN_MODELS[0]).trim(),
@@ -113,13 +118,39 @@ class ImageGenPlugin {
     };
   }
 
-  async generate(args, ctx, signal) {
-    const cfg = await this.readConfig();
+  /**
+   * 解析本次请求使用的地址与 Key。
+   * - provider：复用宿主「模型供应商」实例，凭据只在内存中取用；
+   * - manual：插件自己保存的 API 地址 + Key。
+   */
+  resolveCredentials(cfg) {
+    if (cfg.credentialMode === "provider") {
+      if (!cfg.providerId) {
+        throw new Error(
+          "图片生成尚未选择供应商。请到 设置 → 插件 → 图片生成，在「凭据来源」选择供应商。",
+        );
+      }
+      const provider =
+        typeof this.api.getProviderCredentials === "function"
+          ? this.api.getProviderCredentials(cfg.providerId)
+          : null;
+      if (!provider) {
+        throw new Error(
+          "所选供应商不可用（未启用或缺少 API 地址/Key）。请到 设置 → 模型供应商 检查，或在插件里改用「手动 Key」。",
+        );
+      }
+      return {
+        apiKey: provider.apiKey,
+        // 手填覆盖优先；否则按供应商协议推导
+        baseUrl: cfg.providerBaseUrl || providerImageBaseUrl(provider),
+        headers: provider.headers,
+      };
+    }
 
     // 配置缺失时给出可执行的指引，而不是让用户对着 401 猜
     if (!cfg.apiKey) {
       throw new Error(
-        "图片生成尚未配置 API Key。请到 设置 → 插件 → 图片生成 填写 API 地址、API Key 与模型名。",
+        "图片生成尚未配置 API Key。请到 设置 → 插件 → 图片生成，在「凭据来源」选择供应商或填写 API Key。",
       );
     }
     if (!cfg.baseUrl) {
@@ -127,6 +158,12 @@ class ImageGenPlugin {
         "图片生成尚未配置 API 地址。请到 设置 → 插件 → 图片生成 填写，例如 https://api.agnes-ai.cn/v1",
       );
     }
+    return { apiKey: cfg.apiKey, baseUrl: cfg.baseUrl };
+  }
+
+  async generate(args, ctx, signal) {
+    const cfg = await this.readConfig();
+    const credentials = this.resolveCredentials(cfg);
 
     const prompt = String(args.prompt || "").trim();
     if (!prompt) throw new Error("prompt 不能为空");
@@ -159,8 +196,9 @@ class ImageGenPlugin {
 
     const dataDir = this.api.getDataDir();
     const result = await this._generateImages({
-      baseUrl: cfg.baseUrl,
-      apiKey: cfg.apiKey,
+      baseUrl: credentials.baseUrl,
+      apiKey: credentials.apiKey,
+      headers: credentials.headers,
       model,
       prompt,
       size,
@@ -270,6 +308,24 @@ function clampInt(value, fallback, min, max) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, Math.trunc(n)));
+}
+
+/**
+ * 供应商实例对应的 OpenAI 兼容生图基地址：
+ * - openai / openai-response：直接用其 apiUrl（通常已含 /v1）；
+ * - 其它协议：只取 origin，避免把 Anthropic/Gemini 的路径带进 /images/generations。
+ * 请求层会在缺少 /v1 时自动补上。
+ */
+function providerImageBaseUrl(provider) {
+  const apiUrl = String(provider?.apiUrl || "").trim().replace(/\/+$/, "");
+  if (provider?.protocol === "openai" || provider?.protocol === "openai-response") {
+    return apiUrl;
+  }
+  try {
+    return new URL(apiUrl).origin;
+  } catch {
+    return apiUrl;
+  }
 }
 
 module.exports = ImageGenPlugin;

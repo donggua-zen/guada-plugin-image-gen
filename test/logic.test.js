@@ -18,6 +18,7 @@ const path = require('node:path');
 const Plugin = require('../index');
 const {
   normalizeBaseUrl,
+  imagesEndpoint,
   normalizeToken,
   sniffImage,
   cacheKey,
@@ -48,6 +49,21 @@ test('normalizeBaseUrl 去掉末尾斜杠，空值报错', () => {
   assert.equal(normalizeBaseUrl('https://a.test/v1'), 'https://a.test/v1');
   assert.throws(() => normalizeBaseUrl(''), /未配置 API 地址/);
   assert.throws(() => normalizeBaseUrl('   '), /未配置 API 地址/);
+});
+
+test('imagesEndpoint 在 baseUrl 缺少 /v1 时自动补上', () => {
+  assert.equal(
+    imagesEndpoint('https://a.test/v1'),
+    'https://a.test/v1/images/generations',
+  );
+  assert.equal(
+    imagesEndpoint('https://a.test/v1/'),
+    'https://a.test/v1/images/generations',
+  );
+  assert.equal(
+    imagesEndpoint('https://a.test'),
+    'https://a.test/v1/images/generations',
+  );
 });
 
 test('normalizeToken 去掉误粘的 Bearer 前缀', () => {
@@ -96,6 +112,127 @@ test('未配置 baseUrl 时报错并给出示例', async () => {
   await assert.rejects(
     () => plugin.generate({ prompt: '猫' }, {}),
     /尚未配置 API 地址/,
+  );
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('provider 模式复用供应商凭据与地址', async () => {
+  const dir = tmpDir();
+  let captured = null;
+  const plugin = new Plugin({
+    generateImages: async (opts) => {
+      captured = opts;
+      return { files: [], cached: false };
+    },
+  });
+  plugin.api = {
+    getData: async () => ({
+      credentialMode: 'provider',
+      providerId: 'p1',
+      model: 'm',
+      defaultSize: '1024x1024',
+    }),
+    getDataDir: () => dir,
+    getProviderCredentials: (id) =>
+      id === 'p1'
+        ? {
+            id: 'p1',
+            name: 'Relay',
+            type: 'openai',
+            protocol: 'openai',
+            apiUrl: 'https://relay.test/v1/',
+            apiKey: 'sk-provider',
+          }
+        : null,
+  };
+
+  await plugin.generate({ prompt: '猫' }, {});
+  assert.equal(captured.baseUrl, 'https://relay.test/v1');
+  assert.equal(captured.apiKey, 'sk-provider');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('provider 模式非 OpenAI 协议只取 origin（请求层补 /v1）', async () => {
+  const dir = tmpDir();
+  let captured = null;
+  const plugin = new Plugin({
+    generateImages: async (opts) => {
+      captured = opts;
+      return { files: [], cached: false };
+    },
+  });
+  plugin.api = {
+    getData: async () => ({
+      credentialMode: 'provider',
+      providerId: 'p2',
+      model: 'm',
+      defaultSize: '1024x1024',
+    }),
+    getDataDir: () => dir,
+    getProviderCredentials: () => ({
+      id: 'p2',
+      name: 'Relay',
+      type: 'custom',
+      protocol: 'anthropic',
+      apiUrl: 'https://relay.test/api/anthropic/v1',
+      apiKey: 'sk-relay',
+    }),
+  };
+
+  await plugin.generate({ prompt: '猫' }, {});
+  assert.equal(captured.baseUrl, 'https://relay.test');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('provider 模式手填 API 地址可覆盖供应商推导', async () => {
+  const dir = tmpDir();
+  let captured = null;
+  const plugin = new Plugin({
+    generateImages: async (opts) => {
+      captured = opts;
+      return { files: [], cached: false };
+    },
+  });
+  plugin.api = {
+    getData: async () => ({
+      credentialMode: 'provider',
+      providerId: 'p1',
+      providerBaseUrl: 'https://override.test/openai/v1',
+      model: 'm',
+      defaultSize: '1024x1024',
+    }),
+    getDataDir: () => dir,
+    getProviderCredentials: () => ({
+      id: 'p1',
+      name: 'Relay',
+      type: 'openai',
+      protocol: 'openai',
+      apiUrl: 'https://relay.test/v1',
+      apiKey: 'sk-provider',
+    }),
+  };
+
+  await plugin.generate({ prompt: '猫' }, {});
+  assert.equal(captured.baseUrl, 'https://override.test/openai/v1');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('provider 模式供应商不可用时报错并给出指引', async () => {
+  const dir = tmpDir();
+  const plugin = new Plugin();
+  plugin.api = {
+    getData: async () => ({
+      credentialMode: 'provider',
+      providerId: 'missing',
+      model: 'm',
+    }),
+    getDataDir: () => dir,
+    getProviderCredentials: () => null,
+  };
+
+  await assert.rejects(
+    () => plugin.generate({ prompt: '猫' }, {}),
+    /所选供应商不可用.*手动 Key/,
   );
   fs.rmSync(dir, { recursive: true, force: true });
 });
